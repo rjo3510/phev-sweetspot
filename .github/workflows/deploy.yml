@@ -8,6 +8,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    # Weekly rebuild without code change: picks up new python:3-slim, Debian and pip releases
+    - cron: "0 18 * * 0"   # Sun 18:00 UTC, outside backup (01:30-05:00) and uu reboot (06-07) windows
 
 env:
   IMAGE: ghcr.io/rjo3510/phev-sweetspot
