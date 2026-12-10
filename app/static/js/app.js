@@ -62,6 +62,7 @@ const I18N = {
     app_title: "PHEV Charging Calculator",
     subtitle: "Find the break-even electricity price for your plug-in hybrid.",
     fuel_price_title: "Current fuel price",
+    fuel_price_source: "Swiss price for unleaded 95 — taken from the TCS once a day",
     chart_title: "Every price combination",
     bar_title: "Your break-even electricity price",
     bar_here: "You pay", bar_tip: "Break-even price",
@@ -134,6 +135,7 @@ const I18N = {
     app_title: "PHEV Kostenvergleich",
     subtitle: "Lohnt sich Laden? Der Break-even-Punkt zwischen Strom- und Benzinkosten.",
     fuel_price_title: "Aktueller Benzinpreis",
+    fuel_price_source: "Schweizer Preis für Bleifrei 95 — einmal täglich vom TCS übernommen",
     chart_title: "Alle Preiskombinationen",
     bar_title: "Der Break-even-Strompreis",
     bar_here: "Bezahlt wird", bar_tip: "Break-even-Preis",
@@ -211,6 +213,7 @@ function t(key, vars) {
 function applyStaticTranslations() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-html]").forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
   // Units in the markup ("CHF/l") follow the display currency.
   document.querySelectorAll("[data-unit]").forEach((el) => { el.textContent = curSign() + el.dataset.unit; });
   document.documentElement.lang = lang;
@@ -452,6 +455,7 @@ async function reload() {
     api.get("/api/settings"),
   ]);
   fuelPrice = settings.fuel_price;
+  dropStaleGuestFuel();
   $("in-fuel-price").value = Number(guestFuelPrice() ?? fuelPrice).toFixed(2);
   if (!scenarios.some((s) => s.id === activeScenarioId)) activeScenarioId = scenarios[0]?.id ?? null;
   if (!locations.some((l) => l.id === activeLocationId)) activeLocationId = locations[0]?.id ?? null;
@@ -466,15 +470,17 @@ async function reload() {
 
 // --- Guest values ------------------------------------------------------------
 // A visitor's own numbers survive a reload — in THIS browser only (localStorage),
-// never on the server: { fuel, s: { <scenario id>: { fc, pc } }, l: { <location id>: price } }.
+// never on the server: { fuel, fuelBase, s: { <scenario id>: { fc, pc } }, l: { <location id>: price } }.
+// fuelBase is the server's fuel price the guest's own price was typed against: once the
+// server price moves (the daily TCS read), the current price wins again (dropStaleGuestFuel).
 // Only values that differ from the stored ones are kept. Owner sessions ignore
 // and clear it; for the owner the one truth is the server.
 const GUEST_KEY = "guestValues";
 function loadGuest() {
   try {
     const g = JSON.parse(localStorage.getItem(GUEST_KEY) || "{}") || {};
-    return { fuel: g.fuel ?? null, s: g.s || {}, l: g.l || {} };
-  } catch { return { fuel: null, s: {}, l: {} }; }
+    return { fuel: g.fuel ?? null, fuelBase: g.fuelBase ?? null, s: g.s || {}, l: g.l || {} };
+  } catch { return { fuel: null, fuelBase: null, s: {}, l: {} }; }
 }
 function saveGuest(g) {
   const empty = g.fuel == null && !Object.keys(g.s).length && !Object.keys(g.l).length;
@@ -486,6 +492,15 @@ function saveGuest(g) {
 function clearGuest() { try { localStorage.removeItem(GUEST_KEY); } catch { /* ignore */ } }
 function hasGuestValues() { return !isEditor && localStorage.getItem(GUEST_KEY) != null; }
 const okNum = (x, min) => typeof x === "number" && isFinite(x) && x >= min;
+// A guest price typed against an older server price (or one stored before fuelBase
+// existed) is dropped, so a visit shows today's price.
+function dropStaleGuestFuel() {
+  if (isEditor) return;
+  const g = loadGuest();
+  if (g.fuel == null || (okNum(g.fuelBase, 0) && Math.abs(g.fuelBase - fuelPrice) < 0.0005)) return;
+  g.fuel = null; g.fuelBase = null;
+  saveGuest(g);
+}
 function guestFuelPrice() {
   const f = isEditor ? null : loadGuest().fuel;
   return okNum(f, 0) ? f : null;
@@ -508,6 +523,7 @@ function storeGuestValues(v) {
   if (d.scenario) g.s[s.id] = { fc: v.fuel_consumption, pc: v.power_consumption }; else delete g.s[s.id];
   if (d.location) g.l[l.id] = v.kwh_price; else delete g.l[l.id];
   g.fuel = d.fuel ? v.fuel_price : null;
+  g.fuelBase = d.fuel ? fuelPrice : null;
   saveGuest(g);
 }
 

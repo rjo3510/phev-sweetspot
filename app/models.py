@@ -44,3 +44,5 @@ class Settings(Base):
 
     id = Column(Integer, primary_key=True)             # always 1
     fuel_price = Column(Float, nullable=False)         # CHF / liter (current market price)
+    tcs_price = Column(Float, nullable=True)           # last price read from the TCS (fuel_price.py)
+    tcs_tried = Column(String, nullable=True)          # ISO day of the last successful TCS read

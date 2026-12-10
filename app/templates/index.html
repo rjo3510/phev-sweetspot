@@ -63,9 +63,9 @@
       <p class="hero__sub" data-i18n="subtitle">Find the break-even electricity price for your plug-in hybrid.</p>
     </header>
 
-    <!-- Current fuel price (changes often → edited in one place, applies everywhere) -->
+    <!-- Current fuel price (read daily from the TCS, fuel_price.py; the owner may override) -->
     <section class="fuelbar">
-      <div class="fuelbar__label">
+      <div class="fuelbar__label" data-i18n-title="fuel_price_source">
         <span class="fuelbar__icon">⛽</span>
         <div>
           <strong id="fuel-price-label" data-i18n="fuel_price_title">Current fuel price</strong>

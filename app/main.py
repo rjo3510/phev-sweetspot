@@ -1,6 +1,7 @@
 """FastAPI application: serves the UI and the JSON API."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import os
@@ -15,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import auth, calc, crud, models, schemas
+from . import auth, calc, crud, fuel_price, models, schemas
 from .database import Base, SessionLocal, engine, get_db
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -27,10 +28,14 @@ ENABLE_DOCS = os.environ.get("ENABLE_DOCS", "").lower() in ("1", "true", "yes")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Startup work (log line, migrations, seed) before the first request; nothing at shutdown.
+    """Startup work (log line, migrations, seed) before the first request, then the daily
+    TCS fuel-price read in the background (fuel_price.py), cancelled at shutdown.
     on_startup() is defined further down, next to the migrations it runs."""
     on_startup()
+    task = asyncio.create_task(fuel_price.run_forever()) if fuel_price.ENABLED else None
     yield
+    if task:
+        task.cancel()
 
 
 app = FastAPI(
@@ -219,6 +224,17 @@ def _migrate_electric_share() -> None:
             "ALTER TABLE scenarios ADD COLUMN electric_share INTEGER NOT NULL DEFAULT 100"))
 
 
+def _migrate_settings_tcs() -> None:
+    """Add `settings.tcs_price` / `settings.tcs_tried` for the daily TCS read
+    (fuel_price.py). Both start empty: the first read then sets the fuel price. Idempotent."""
+    with engine.begin() as conn:
+        cols = [row[1] for row in conn.execute(text("PRAGMA table_info(settings)"))]
+        if "tcs_price" not in cols:
+            conn.execute(text("ALTER TABLE settings ADD COLUMN tcs_price REAL"))
+        if "tcs_tried" not in cols:
+            conn.execute(text("ALTER TABLE settings ADD COLUMN tcs_tried VARCHAR"))
+
+
 def on_startup() -> None:
     logging.getLogger("uvicorn.error").info("PHEV Charging Calculator — build %s %s",
                                             APP_VERSION[:7], BUILD_DATE_LOCAL)
@@ -227,6 +243,7 @@ def on_startup() -> None:
     _migrate_bilingual_names()
     _migrate_drop_settings_updated_at()
     _migrate_electric_share()
+    _migrate_settings_tcs()
     db = SessionLocal()
     try:
         crud.seed_if_empty(db)

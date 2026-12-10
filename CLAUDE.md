@@ -107,7 +107,18 @@ The local DB is `sweetspot.db` (gitignored); override its path with `SWEETSPOT_D
   value triggers a recalculation so the shown price is the one being calculated with.
 - **No price date:** the fuel price carries no timestamp and no freshness warning — the app
   states what is stored, nothing about its age. Removed on 15.08.2026 including the DB column
-  (`_migrate_drop_settings_updated_at` in `main.py`); don't reintroduce it.
+  (`_migrate_drop_settings_updated_at` in `main.py`); don't reintroduce it — the TCS read
+  below keeps its own date in the log only.
+- **Fuel price from the TCS, daily (10.12.2026, as in driveio):** `app/fuel_price.py` reads
+  the TCS *Benzinpreise* page (no API — a regex on the HTML, unleaded 95 *Schweiz*, plausible
+  1–4 CHF; page/regex/range are driveio's `app/services/fuel_price.py`, keep them in step).
+  A background task from the lifespan checks at startup and hourly; only the first success of
+  a (Zurich) day reads, a failure retries next hour and only logs a warning — the stored price
+  stays, so offline still works. A **new** TCS price overwrites `settings.fuel_price`; an
+  owner's hand-typed price stays until the TCS publishes a different one (`settings.tcs_price`
+  / `tcs_tried`, migration `_migrate_settings_tcs`). stdlib `urllib`, no new dependency. The
+  source shows only as the fuel card's tooltip (`fuel_price_source`, `data-i18n-title`).
+  `TCS_FETCH=0` switches it off (set in `tests/conftest.py`).
 - **Verdict:** one sentence (cheaper option · costs · saving · both break-even prices) — see
   `renderVerdict()`. Kept short on purpose (15.11.2026): the assumptions footnote appears
   **once**, under the price bar (`assumptionNote()`, incl. the charging location), not in the
@@ -155,7 +166,9 @@ The local DB is `sweetspot.db` (gitignored); override its path with `SWEETSPOT_D
   `locPrice()`). The preview bar then reads "Your own values — kept in this browser only" with
   a link back to the defaults; Save stays owner-only. Owner sessions ignore and clear the
   guest copy (`clearGuest()` on login / at boot), so auth is resolved **before** the first
-  `reload()`.
+  `reload()`. The guest's fuel price carries the server price it was typed against
+  (`fuelBase`); once the server price moves (TCS read), `dropStaleGuestFuel()` drops it, so
+  a visit shows today's price.
 - **Price bar (`renderPriceBar()`):** the **main picture**, always visible right under the
   verdict — electricity-price scale, green up to the break-even kWh price, amber beyond, marks
   for "you pay" and the break-even price, headed by `.pbar__title` (i18n `bar_title`). Plain
@@ -202,9 +215,10 @@ docker compose pull && docker compose up -d      # the owner runs this (alias: d
 ```
 app/main.py            FastAPI app, REST API, startup migrations
 app/calc.py            pure cost math (unit-tested)
+app/fuel_price.py      daily Swiss petrol price from the TCS page
 app/{models,schemas,crud,auth,database}.py
 app/templates/index.html · app/static/{css,js,vendor,fonts}
-tests/test_calc.py
+tests/test_calc.py · tests/test_fuel_price.py
 Dockerfile · docker-compose.yml · docker-compose.build.yml (offline) · .env.example
 ship.sh (deploy trigger) · bundle.sh (offline tarball) · DEPLOY.md
 .github/workflows/deploy.yml   CI: build & push image to GHCR
